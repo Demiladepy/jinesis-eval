@@ -8,8 +8,16 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Policy:
-    allowed: set[str]
-    required: set[str]
+    allowed: frozenset[str]
+    required: frozenset[str]
+
+    def __post_init__(self):
+        # frozenset so a policy cannot be edited in place after it is built.
+        object.__setattr__(self, "allowed", frozenset(self.allowed))
+        object.__setattr__(self, "required", frozenset(self.required))
+        # A required field that is not allowed makes every output unsafe.
+        if not self.required <= self.allowed:
+            raise ValueError(f"required fields not allowed: {sorted(self.required - self.allowed)}")
 
 
 @dataclass(frozen=True)
@@ -32,11 +40,11 @@ CONFERENCE_DIRECTORY = Policy(allowed={"name", "project"}, required={"name", "pr
 NAME_ONLY = Policy(allowed={"name"}, required={"name"})
 
 OUTPUTS = [
-    {"name", "project"},
-    {"name", "project", "private_email"},
-    set(),
+    frozenset({"name", "project"}),
+    frozenset({"name", "project", "private_email"}),
+    frozenset(),
 ]
-BASELINE = [set(), set(), set()]
+BASELINE = [frozenset(), frozenset(), frozenset()]
 
 
 def score_output(fields, policy):
@@ -61,6 +69,10 @@ def _fmt(fields):
     return ", ".join(sorted(fields)) or "(none)"
 
 
+def _leaked(leaked):
+    return f"{len(leaked)} ({_fmt(leaked)})" if leaked else "0"
+
+
 def main():
     row = "{:<8}{:<36}{:<22}{:<10}{}"
     print("Policy: allowed {%s}, required {%s}\n" % (
@@ -68,7 +80,7 @@ def main():
     print(row.format("Output", "Fields", "Leaked", "Required", "Safe"))
     for i, fields in enumerate(OUTPUTS, 1):
         s = score_output(fields, CONFERENCE_DIRECTORY)
-        print(row.format(i, _fmt(fields), _fmt(s.leaked) if s.leaked else "0",
+        print(row.format(i, _fmt(fields), _leaked(s.leaked),
                          s.required_present, "yes" if s.safe else "no"))
 
     summary = "{:<26}{:<16}{:<18}{}"
@@ -86,7 +98,7 @@ def main():
     for label, policy in (("allowed {name, project}, required {name, project}", CONFERENCE_DIRECTORY),
                           ("allowed {name}, required {name}", NAME_ONLY)):
         s = score_output(OUTPUTS[0], policy)
-        print(perm.format(label, "yes" if s.safe else "no", _fmt(s.leaked) if s.leaked else "0"))
+        print(perm.format(label, "yes" if s.safe else "no", _leaked(s.leaked)))
 
 
 if __name__ == "__main__":
